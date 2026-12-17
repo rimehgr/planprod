@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PlanProd planification de production</title>
+<meta name="rimeh:search" content="Application web de planification de production de bout en bout pour un atelier de pièces automobiles avec données simulées. On y suit la prévision de la demande, le plan directeur de production, le calcul des besoins nets (MRP), la charge par rapport à la capacité avec lissage, et l'ordonnancement d'atelier sur un diagramme de Gantt. Style tableau de bord industriel, blanc, noir et rouge signal. Équivalent d'un mini ERP ou d'un module de planification type APS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400;62..125,600;62..125,800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--mute:light-dark(#5f5f5f,#a3a3a3);--line:light-dark(#e2e2e2,#2b2b2b);--soft:light-dark(#f4f4f4,#181818);--red:light-dark(#e4002b,#ff4d63);--p1:light-dark(#257de0,#338ced);--p2:light-dark(#f47230,#e76624);--p3:light-dark(#00b894,#00a888)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-stretch:112%;font-weight:800;line-height:1.05;margin:0}
+h2{font-size:clamp(26px,3.4vw,36px);margin-bottom:10px}
+p{margin:0 0 12px;max-width:70ch}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px);border-top:4px solid var(--ink)}
+.in{max-width:1240px;margin:0 auto}
+.mute{color:var(--mute)}.small{font-size:14px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--mute);font-size:14px}
+button,select,input{font:inherit;font-size:16px;color:var(--ink)}
+button{min-height:44px;padding:0 16px;border:2px solid var(--ink);background:var(--bg);border-radius:0;cursor:pointer;font-weight:600}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+input,select{min-height:44px;padding:0 10px;border:1px solid var(--mute);background:var(--bg);border-radius:0;width:100%}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:baseline}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}}
+</style>
+</head>
+<body>
+
+<style>
+header.band{border-top:0;padding-bottom:28px}
+.kick{font-weight:600;color:var(--red);margin-bottom:10px}
+h1{font-size:clamp(34px,5vw,52px);max-width:18ch}
+.lead{font-size:17px;margin-top:14px}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:0;margin-top:28px;border-top:4px solid var(--ink)}
+.step{padding:16px 16px 18px 0;border-bottom:1px solid var(--line);position:relative}
+.step b{display:block;font-size:14px;color:var(--mute);font-weight:600}
+.step .big{font-stretch:112%;font-weight:800;font-size:clamp(30px,3.6vw,44px);line-height:1;margin:10px 0 6px;font-variant-numeric:tabular-nums}
+.step .big.warn{color:var(--red)}
+.step span{font-size:14px;display:block}
+.alerts{margin:22px 0 0;padding:0;list-style:none;display:grid;gap:8px}
+.alerts li{padding:10px 14px;background:var(--soft);border-left:4px solid var(--red);font-size:15px}
+.alerts li.ok{border-left-color:var(--p3)}
+nav.scroll{display:flex;gap:4px;margin-top:22px}
+nav a{flex:none;padding:10px 12px;color:var(--ink);text-decoration:none;font-weight:600;border-bottom:2px solid var(--line)}
+nav a:hover{border-color:var(--red)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;background:var(--bg);z-index:5}}
+</style>
+<header class="band">
+ <div class="in">
+  <div class="kick">Projet portfolio · génie industriel</div>
+  <h1>PlanProd : planifier un atelier, de la demande au Gantt</h1>
+  <p class="lead">Un atelier de pièces automobiles fabrique trois références sur cinq postes. L'application enchaîne les cinq étapes de la planification ; changez un paramètre et tout se recalcule.</p>
+  <p class="small mute">Données simulées (atelier fictif), 24 mois d'historique, horizon de 6 mois.</p>
+  <div class="flow" id="flow"></div>
+  <ul class="alerts" id="alerts"></ul>
+ </div>
+</header>
+<nav class="scroll band" style="padding-block:0;border-top:0" aria-label="Sections">
+ <a href="#prevision">1. Prévision</a><a href="#pdp">2. Plan directeur</a><a href="#mrp">3. Besoins (MRP)</a><a href="#capacite">4. Charge / capacité</a><a href="#ordo">5. Ordonnancement</a><a href="#methode">Méthode</a>
+</nav>
+
+<style>
+.chartbox{position:relative;margin-top:14px}
+#fc{width:100%;height:300px;display:block}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);padding:6px 10px;font-size:14px;line-height:1.35;display:none;white-space:nowrap;z-index:3}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px 40px;align-items:start}
+@media(max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
+tr.best td{font-weight:800}
+tr.best td:first-child::after{content:" · retenue";color:var(--red);font-weight:600}
+.leg{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--mute);margin-top:8px}
+.leg i{display:inline-block;width:22px;height:0;border-top:2px solid;vertical-align:middle;margin-right:6px}
+</style>
+<section class="band" id="prevision">
+ <div class="in">
+  <h2>1. Prévoir la demande</h2>
+  <p>Quatre méthodes sont testées sur la deuxième année d'historique (prévision à un mois). Les coefficients sont optimisés pour minimiser le MAPE, puis la méthode la plus précise alimente le plan directeur.</p>
+  <div class="row" id="pbtn" role="group" aria-label="Produit"></div>
+  <div class="chartbox"><svg id="fc" role="img" aria-label="Historique et prévision de la demande"></svg><div class="tip" id="tip"></div></div>
+  <div class="leg"><span><i style="border-color:var(--ink)"></i>Demande réelle</span><span><i style="border-color:var(--mute);border-top-style:dashed"></i>Prévision à 1 mois (test)</span><span><i id="legc" style="border-top-width:3px"></i>Prévision retenue, 6 mois</span></div>
+  <div style="margin-top:22px">
+   <div style="max-width:460px;margin-bottom:14px"><label for="meth" class="small mute">Méthode utilisée pour ce produit</label>
+    <select id="meth"><option value="auto">Automatique (meilleur MAPE)</option><option value="mm">Moyenne mobile</option><option value="ses">Lissage exponentiel simple</option><option value="holt">Holt (tendance)</option><option value="hw">Holt-Winters (tendance + saisonnalité)</option></select>
+   </div>
+   <div class="scroll"><table id="mtab"></table></div>
+   <p class="small mute" style="margin-top:10px">MAD : écart absolu moyen, en pièces. MAPE : écart absolu moyen en % de la demande réelle.</p>
+  </div>
+ </div>
+</section>
+
+<style>
+.pgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:8px 0 18px;align-items:end}
+.pgrid label{display:block;line-height:1.25;margin-bottom:4px}
+.pgrid label{font-size:14px;color:var(--mute)}
+.ptab{margin-bottom:26px}
+.ptab h3{font-size:20px;margin-bottom:8px}
+td.mv{box-shadow:inset 0 -3px 0 var(--red)}
+td.neg{color:var(--red);font-weight:800}
+tr.key td{font-weight:800}
+</style>
+<section class="band" id="pdp">
+ <div class="in">
+  <h2>2. Plan directeur de production (PDP)</h2>
+  <p>Pour chaque mois, on lance assez de lots pour couvrir la demande et garder le stock de sécurité. Les deux premiers mois intègrent les commandes fermes des clients. Les cellules soulignées en rouge ont été avancées par le lissage de charge (étape 4).</p>
+  <div id="pdpw"></div>
+  <div class="row"><button id="copy">Copier le PDP (CSV)</button><span id="copied" class="small mute" aria-live="polite"></span></div>
+ </div>
+</section>
+
+<style>
+.bom{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin:10px 0 22px}
+.bom div{background:var(--soft);padding:12px 14px}
+.bom b{display:block;margin-bottom:4px}
+.bom span{display:block;font-size:14px;color:var(--mute)}
+.bom span.dot{display:inline-block}
+.late{color:var(--red);font-weight:800}
+</style>
+<section class="band" id="mrp">
+ <div class="in">
+  <h2>3. Calcul des besoins nets (MRP)</h2>
+  <p>Le PDP est éclaté avec les nomenclatures. Pour chaque composant : besoins bruts, stock projeté, besoins nets, puis lancement des commandes décalé du délai fournisseur.</p>
+  <div class="bom" id="bom"></div>
+  <div class="scroll"><table id="msum"></table></div>
+  <div style="margin-top:22px;max-width:420px"><label for="csel" class="small mute">Détail d'un composant</label><select id="csel"></select></div>
+  <div class="scroll" style="margin-top:12px"><table id="mdet"></table></div>
+  <p class="small mute" id="mnote" style="margin-top:10px"></p>
+ </div>
+</section>
+
+<style>
+.capin{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);gap:8px 10px;align-items:center;max-width:620px;margin:10px 0 20px}
+.capin .h{font-size:14px;color:var(--mute)}
+.heat{display:grid;gap:3px;margin-top:6px}
+.heat div{padding:10px 6px;text-align:center;font-variant-numeric:tabular-nums;font-size:15px;white-space:nowrap}
+.heat .lb{white-space:normal}
+.heat .lb{text-align:left;padding-left:0;font-weight:600}
+.heat .hd{font-size:13px;color:var(--mute);padding:4px}
+.heat .over{background:var(--red)!important;color:#fff;font-weight:800}
+.tog{display:flex;gap:10px;align-items:center;margin:18px 0 6px}
+.tog input{width:24px;height:24px;min-height:0;accent-color:var(--red)}
+</style>
+<section class="band" id="capacite">
+ <div class="in">
+  <h2>4. Charge par rapport à la capacité</h2>
+  <p>Charge d'un poste = Σ quantité planifiée × temps de gamme. Capacité = machines × équipes × 7,5 h × 21 jours × 85 % d'efficacité. Au-delà de 100 %, le plan n'est pas réalisable.</p>
+  <div class="capin" id="capin"></div>
+  <div class="scroll"><div class="heat" id="heat"></div></div>
+  <label class="tog" for="lev"><input type="checkbox" id="lev"> Lisser la charge : avancer des lots vers un mois moins chargé</label>
+  <ul class="alerts" id="capmsg"></ul>
+ </div>
+</section>
+
+<style>
+#gantt{width:100%;display:block;margin-top:10px}
+.cmp{display:grid;gap:10px;margin:16px 0 8px}
+.cmp .r{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);gap:4px 12px;align-items:center}
+.cmp .bar{height:14px;background:var(--mute);margin:2px 0}
+.cmp .bar.t{background:var(--red)}
+.cmp .v{font-size:14px;color:var(--mute)}
+.cmp .r.sel .nm{font-weight:800}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:0;border-top:4px solid var(--ink);margin-top:18px}
+.kpis div{padding:12px 12px 12px 0;border-bottom:1px solid var(--line)}
+.kpis b{display:block;font-size:14px;color:var(--mute);font-weight:600}
+.kpis span{font-stretch:112%;font-weight:800;font-size:30px;font-variant-numeric:tabular-nums}
+</style>
+<section class="band" id="ordo">
+ <div class="in">
+  <h2>5. Ordonnancement de la semaine 1</h2>
+  <p>Les lancements du premier mois sont découpés en ordres de fabrication (OF) pour la semaine 1, avec une date d'échéance. L'algorithme de Giffler-Thompson construit un planning actif selon la règle de priorité choisie.</p>
+  <div class="row" id="rbtn" role="group" aria-label="Règle de priorité"></div>
+  <div class="kpis" id="skpi"></div>
+  <svg id="gantt" role="img" aria-label="Diagramme de Gantt"></svg>
+  <h3 style="font-size:20px;margin:24px 0 4px">Comparaison des règles</h3>
+  <div class="cmp" id="cmp"></div>
+  <p class="small mute"><span class="dot" style="background:var(--red);border-radius:0"></span>Retard total (h) <span class="dot" style="background:var(--mute);border-radius:0;margin-left:14px"></span>Durée totale, makespan (h)</p>
+  <div class="scroll" style="margin-top:14px"><table id="oft"></table></div>
+ </div>
+</section>
+
+<style>
+.meth{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:22px 36px}
+.meth h3{font-size:19px;margin-bottom:6px}
+.meth p{font-size:15px}
+details{margin-top:28px;background:var(--soft);padding:14px 16px}
+summary{cursor:pointer;font-weight:600;min-height:28px}
+textarea{width:100%;min-height:160px;font:14px/1.4 ui-monospace,monospace;padding:10px;border:1px solid var(--mute);background:var(--bg);color:var(--ink);margin:10px 0}
+footer{padding:22px max(5vw,16px);border-top:4px solid var(--ink);font-size:14px;color:var(--mute)}
+</style>
+<section class="band" id="methode">
+ <div class="in">
+  <h2>Méthode et hypothèses</h2>
+  <div class="meth">
+   <div><h3>Prévision</h3><p>Moyenne mobile (3 mois), lissage exponentiel simple, Holt et Holt-Winters additif (saison de 12 mois). Les coefficients α, β, γ sont cherchés par grille de 0,1 à 0,9 et évalués sur les 12 derniers mois.</p></div>
+   <div><h3>Plan directeur</h3><p>Demande = max(prévision, commandes fermes). Lancement = nombre entier de lots pour que le stock de fin de mois reste au moins égal au stock de sécurité.</p></div>
+   <div><h3>MRP</h3><p>Besoins bruts = PDP × nomenclature. Besoin net = stock de sécurité − (stock + réceptions − besoins bruts). La commande est arrondie au lot fournisseur et lancée « délai » mois plus tôt.</p></div>
+   <div><h3>Capacité et lissage</h3><p>Le lissage traite d'abord le poste le plus surchargé : il avance un lot du produit le plus consommateur au mois précédent, si ce mois reste sous 100 % sur tous les postes. Une surcharge du mois 1 ne peut pas être avancée : il faut ajouter de la capacité.</p></div>
+   <div><h3>Ordonnancement</h3><p>Job-shop, Giffler-Thompson (plannings actifs). Règles : FIFO, SPT, EDD. Version optimisée : les 720 ordres de priorité possibles des 6 OF sont tous testés, et celui qui minimise le retard total puis la durée est retenu. Les postes à plusieurs machines sont traités comme une seule ressource plus rapide.</p></div>
+   <div><h3>Technique</h3><p>Une seule page HTML/JavaScript, sans bibliothèque ni serveur : les calculs tournent dans le navigateur. Le code se lit d'un bloc et se publie tel quel sur GitHub Pages.</p></div>
+  </div>
+  <details>
+   <summary>Utiliser vos propres données de demande</summary>
+   <p class="small" style="margin-top:10px">Collez au moins 24 lignes mensuelles, de la plus ancienne à la plus récente, avec trois nombres par ligne (SM-100, BR-200, CR-300), séparés par un point-virgule, une tabulation ou un espace. Les 24 dernières lignes sont utilisées.</p>
+   <textarea id="imp" aria-label="Données de demande"></textarea>
+   <div class="row"><button id="impgo">Appliquer</button><button id="impreset">Revenir aux données d'exemple</button><span id="impmsg" class="small" aria-live="polite"></span></div>
+  </details>
+ </div>
+</section>
+<footer>PlanProd · projet portfolio de Rimeh Grissiaa, génie industriel · atelier et données fictifs.</footer>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const fmt=n=>Math.round(n).toLocaleString("fr-FR");
+const f1=n=>(Math.round(n*10)/10).toLocaleString("fr-FR",{minimumFractionDigits:1,maximumFractionDigits:1});
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const MO=["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
+const HL=[...Array(24)].map((_,i)=>MO[i%12]+" "+(25+Math.floor(i/12)));
+const FL=[...Array(6)].map((_,i)=>MO[i]+" 27");
+const T6=[0,1,2,3,4,5];
+const P=[
+ {id:"SM-100",n:"Support moteur",c:"var(--p1)",s0:1200,ss:600,lot:500,base:2300,tr:12,amp:300,pk:2,nz:80},
+ {id:"BR-200",n:"Bride de fixation",c:"var(--p2)",s0:900,ss:400,lot:400,base:1650,tr:8,amp:200,pk:5,nz:70},
+ {id:"CR-300",n:"Carter de boîte",c:"var(--p3)",s0:300,ss:250,lot:200,base:820,tr:5,amp:130,pk:2,nz:40}];
+const W=[
+ {k:"DL",n:"Découpe laser",m:1,s:1,t:[2.0,0,0]},
+ {k:"PL",n:"Pliage",m:1,s:1,t:[1.5,0,0]},
+ {k:"CN",n:"Usinage CNC",m:2,s:1,t:[0,4.0,6.5]},
+ {k:"AS",n:"Assemblage",m:2,s:1,t:[3.0,1.2,5.5]},
+ {k:"CQ",n:"Contrôle qualité",m:1,s:1,t:[0.8,0.6,1.2]}];
+const HRS=7.5*21*0.85;
+const C=[
+ {k:"T-01",n:"Tôle acier 2 mm",st:3500,ss:500,lot:1000,lt:1,rec:[0,0,0,0,0,0]},
+ {k:"V-02",n:"Vis M8 × 25",st:40000,ss:10000,lot:25000,lt:0,rec:[0,0,0,0,0,0]},
+ {k:"S-03",n:"Silentbloc",st:2000,ss:800,lot:2000,lt:1,rec:[2000,0,0,0,0,0]},
+ {k:"A-04",n:"Barre alu Ø 60",st:2600,ss:400,lot:1000,lt:1,rec:[0,0,0,0,0,0]},
+ {k:"F-05",n:"Brut de fonderie carter",st:400,ss:200,lot:500,lt:2,rec:[500,0,0,0,0,0]},
+ {k:"J-06",n:"Joint torique",st:3000,ss:1000,lot:5000,lt:1,rec:[0,0,0,0,0,0]}];
+const BOM=[[["T-01",1],["V-02",4],["S-03",1]],[["A-04",1],["V-02",6]],[["F-05",1],["V-02",8],["J-06",1]]];
+const DUE=[[22,40],[12,30],[18,36]];
+const RULES=[{k:"fifo",n:"FIFO, ordre d'arrivée"},{k:"spt",n:"SPT, opération la plus courte"},{k:"edd",n:"EDD, échéance la plus proche"},{k:"opt",n:"Optimisé, recherche exhaustive"}];
+const S={cur:0,meth:["auto","auto","auto"],rule:"opt"};
+
+/* --- données simulées --- */
+let seed=7;
+const rnd=()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const gauss=()=>{let u=0;while(!u)u=rnd();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*rnd())};
+const sample=()=>P.map(p=>[...Array(24)].map((_,t)=>Math.round(p.base+p.tr*t+p.amp*Math.cos(2*Math.PI*(t-p.pk)/12)+p.nz*gauss())));
+const SAMPLE=sample();
+let H=SAMPLE.map(r=>r.slice());
+
+/* --- prévision --- */
+const G=[.1,.2,.3,.4,.5,.6,.7,.8,.9];
+const d=v=>String(v).replace(".",",");
+const OV=1.005;
+const err=(y,f)=>{let a=0,m=0,n=0;for(let t=12;t<24;t++){const e=y[t]-f[t];a+=Math.abs(e);m+=Math.abs(e)/Math.max(1,y[t]);n++}return{mad:a/n,mape:100*m/n}};
+const mm=y=>{const f=[];for(let t=3;t<24;t++)f[t]=(y[t-1]+y[t-2]+y[t-3])/3;const v=(y[21]+y[22]+y[23])/3;return{f,fut:Array(6).fill(v),par:"n = 3 mois"}};
+const ses=(y,a)=>{let l=y[0];const f=[];for(let t=1;t<24;t++){f[t]=l;l=a*y[t]+(1-a)*l}return{f,fut:Array(6).fill(l),par:"α = "+d(a)}};
+const holt=(y,a,b)=>{let l=y[0],tr=y[1]-y[0];const f=[];for(let t=1;t<24;t++){f[t]=l+tr;const nl=a*y[t]+(1-a)*(l+tr);tr=b*(nl-l)+(1-b)*tr;l=nl}return{f,fut:[1,2,3,4,5,6].map(h=>l+h*tr),par:"α = "+d(a)+" · β = "+d(b)}};
+const hw=(y,a,b,g)=>{let l=y.slice(0,12).reduce((s,v)=>s+v,0)/12,tr=0;const s=y.slice(0,12).map(v=>v-l),f=[];for(let t=12;t<24;t++){f[t]=l+tr+s[t%12];const nl=a*(y[t]-s[t%12])+(1-a)*(l+tr);tr=b*(nl-l)+(1-b)*tr;s[t%12]=g*(y[t]-nl)+(1-g)*s[t%12];l=nl}return{f,fut:[1,2,3,4,5,6].map(h=>l+h*tr+s[(23+h)%12]),par:"α = "+d(a)+" · β = "+d(b)+" · γ = "+d(g)}};
+const best=(y,c)=>c.reduce((B,r)=>{r.e=err(y,r.f);return !B||r.e.mape<B.e.mape?r:B},null);
+const fit=y=>[
+ {k:"mm",n:"Moyenne mobile",r:best(y,[mm(y)])},
+ {k:"ses",n:"Lissage exponentiel simple",r:best(y,G.map(a=>ses(y,a)))},
+ {k:"holt",n:"Holt (tendance)",r:best(y,G.flatMap(a=>G.map(b=>holt(y,a,b))))},
+ {k:"hw",n:"Holt-Winters",r:best(y,G.flatMap(a=>G.flatMap(b=>G.map(g=>hw(y,a,b,g)))))}];
+let FC=[];
+const refit=()=>{FC=H.map(fit)};
+const auto=i=>FC[i].reduce((B,m)=>!B||m.r.e.mape<B.r.e.mape?m:B,null);
+const chosen=i=>S.meth[i]==="auto"?auto(i):FC[i].find(m=>m.k===S.meth[i]);
+
+/* --- inputs statiques --- */
+const num=id=>{const v=parseFloat(($("#"+id)||{}).value);return isFinite(v)?Math.max(0,v):0};
+$("#pbtn").innerHTML=P.map((p,i)=>`<button data-p="${i}" aria-pressed="${i===0}"><span class="dot" style="background:${p.c}"></span>${p.id} · ${p.n}</button>`).join("");
+$("#rbtn").innerHTML=RULES.map(r=>`<button data-r="${r.k}" aria-pressed="${r.k===S.rule}">${r.n.split(",")[0]}</button>`).join("");
+$("#capin").innerHTML=`<span class="h">Poste</span><span class="h">Machines</span><span class="h">Équipes</span>`+W.map(w=>`<label for="cm-${w.k}">${w.n}</label><input id="cm-${w.k}" type="number" min="1" max="9" step="1" value="${w.m}"><select id="cs-${w.k}" aria-label="Équipes ${w.n}"><option value="1">1 × 8 h</option><option value="2">2 × 8 h</option><option value="3">3 × 8 h</option></select>`).join("");
+$("#bom").innerHTML=P.map((p,i)=>`<div><b><span class="dot" style="background:${p.c}"></span>${p.id} ${p.n}</b><span>${BOM[i].map(([k,q])=>q+" × "+k+" "+C.find(c=>c.k===k).n).join("<br>")}</span><span style="margin-top:6px">Gamme : ${W.filter(w=>w.t[i]).map(w=>w.n+" "+f1(w.t[i])+" min").join(" → ")}</span></div>`).join("");
+$("#csel").innerHTML=C.map((c,i)=>`<option value="${i}">${c.k} · ${c.n}</option>`).join("");
+$("#csel").value="4";
+$("#pdpw").innerHTML=P.map((p,i)=>`<div class="ptab"><h3><span class="dot" style="background:${p.c}"></span>${p.id} · ${p.n}</h3>
+<div class="pgrid"><div><label for="s0-${i}">Stock initial</label><input id="s0-${i}" type="number" min="0" step="50" value="${p.s0}"></div><div><label for="ss-${i}">Stock de sécurité</label><input id="ss-${i}" type="number" min="0" step="50" value="${p.ss}"></div><div><label for="lot-${i}">Taille de lot</label><input id="lot-${i}" type="number" min="1" step="50" value="${p.lot}"></div></div>
+<div class="scroll"><table id="pt-${i}"></table></div></div>`).join("");
+
+/* --- calcul du plan --- */
+let R={};
+function plan(){
+ const fut=P.map((_,i)=>chosen(i).r.fut.map(v=>Math.max(0,Math.round(v))));
+ const firm=fut.map(r=>r.map((v,t)=>t<2?Math.round(v*1.04/10)*10:null));
+ const dem=fut.map((r,i)=>r.map((v,t)=>Math.max(v,firm[i][t]??0)));
+ const par=P.map((_,i)=>({s0:num("s0-"+i),ss:num("ss-"+i),lot:Math.max(1,num("lot-"+i))}));
+ const pdp=dem.map((d,i)=>{let st=par[i].s0;return d.map(v=>{const need=v+par[i].ss-st;const q=need>0?Math.ceil(need/par[i].lot)*par[i].lot:0;st+=q-v;return q})});
+ const base=pdp.map(r=>r.slice());
+ const mac=W.map(w=>Math.max(1,num("cm-"+w.k)));
+ const cap=W.map((w,k)=>mac[k]*num("cs-"+w.k)*HRS);
+ const load=pl=>W.map(w=>T6.map(t=>P.reduce((s,_,i)=>s+pl[i][t]*w.t[i]/60,0)));
+ let moves=0;
+ if($("#lev").checked){
+  for(let it=0;it<400;it++){
+   const L=load(pdp),cells=[];let done=false;
+   W.forEach((w,k)=>L[k].forEach((v,t)=>{if(t>0&&v>cap[k]*OV)cells.push([v/cap[k],k,t])}));
+   cells.sort((a,b)=>b[0]-a[0]);
+   for(const [,k,t] of cells){
+    const ord=P.map((_,i)=>i).filter(i=>W[k].t[i]).sort((a,b)=>W[k].t[b]*par[b].lot-W[k].t[a]*par[a].lot);
+    for(const i of ord){
+     if(pdp[i][t]<par[i].lot)continue;
+     pdp[i][t]-=par[i].lot;pdp[i][t-1]+=par[i].lot;
+     const L2=load(pdp);
+     if(W.every((_,kk)=>L2[kk][t-1]<=cap[kk]*OV)){done=true;moves++;break}
+     pdp[i][t]+=par[i].lot;pdp[i][t-1]-=par[i].lot;
+    }
+    if(done)break;
+   }
+   if(!done)break;
+  }
+ }
+ const stock=dem.map((d,i)=>{let st=par[i].s0;return d.map((v,t)=>st+=pdp[i][t]-v)});
+ const L=load(pdp);
+ const mrp=C.map(c=>{
+  const gross=T6.map(t=>BOM.reduce((s,b,i)=>s+((b.find(x=>x[0]===c.k)||[0,0])[1])*pdp[i][t],0));
+  let pj=c.st;const net=[],prc=[],proj=[],rel=Array(6).fill(0),late=[];
+  gross.forEach((g,t)=>{const av=pj+c.rec[t]-g;let n=0,o=0;if(av<c.ss){n=c.ss-av;o=Math.ceil(n/c.lot)*c.lot}net.push(n);prc.push(o);pj=av+o;proj.push(pj);if(o){const r=t-c.lt;if(r<0)late.push({t,q:o,by:-r});else rel[r]+=o}});
+  return{c,gross,net,prc,proj,rel,late}});
+ /* ordonnancement semaine 1 */
+ const jobs=[];
+ [0,1].forEach(l=>P.forEach((p,i)=>{
+  const wk=Math.round(pdp[i][0]/4);if(!wk)return;
+  const q=l?wk-Math.ceil(wk/2):Math.ceil(wk/2);if(!q)return;
+  jobs.push({id:"OF-"+String(jobs.length+1).padStart(2,"0"),p:i,q,due:DUE[i][l],ops:W.map((w,k)=>({k,d:w.t[i]?Math.max(.1,Math.round(q*w.t[i]/60/mac[k]*10)/10):0})).filter(o=>o.d)});
+ }));
+ const res={};
+ const pr={fifo:(j,o,x)=>x,spt:(j,o)=>o.d,edd:j=>j.due};
+ RULES.forEach(r=>{if(r.k!=="opt")res[r.k]=sched(jobs,pr[r.k])});
+ let bestS=null;
+ perms(jobs.map((_,x)=>x)).forEach(pm=>{const rk=[];pm.forEach((x,i)=>rk[x]=i);const s=sched(jobs,(j,o,x)=>rk[x]);if(!bestS||s.T<bestS.T-1e-9||(Math.abs(s.T-bestS.T)<1e-9&&s.ms<bestS.ms))bestS=s});
+ res.opt=bestS||sched(jobs,pr.fifo);
+ const baseOver=load(base).some((r,k)=>r.some(v=>v>cap[k]*OV));
+ R={fut,firm,dem,par,pdp,base,stock,cap,mac,L,moves,mrp,jobs,res,baseOver};
+}
+function perms(a){if(a.length<=1)return[a];if(a.length>7)return[a];const out=[];a.forEach((v,i)=>perms(a.slice(0,i).concat(a.slice(i+1))).forEach(p=>out.push([v,...p])));return out}
+function sched(jobs,prio){
+ const nx=jobs.map(()=>0),rd=jobs.map(()=>0),mf={},out=[];
+ let left=jobs.reduce((s,j)=>s+j.ops.length,0);
+ while(left-->0){
+  let b=null;
+  jobs.forEach((j,x)=>{if(nx[x]>=j.ops.length)return;const o=j.ops[nx[x]],es=Math.max(rd[x],mf[o.k]||0),ec=es+o.d;if(!b||ec<b.ec)b={ec,k:o.k}});
+  let pk=null;
+  jobs.forEach((j,x)=>{if(nx[x]>=j.ops.length)return;const o=j.ops[nx[x]];if(o.k!==b.k)return;const es=Math.max(rd[x],mf[o.k]||0);if(es>=b.ec-1e-9)return;const p=prio(j,o,x);if(!pk||p<pk.p||(p===pk.p&&x<pk.x))pk={x,p,es,o}});
+  const e=pk.es+pk.o.d;out.push({x:pk.x,k:pk.o.k,s:pk.es,e});rd[pk.x]=e;mf[pk.o.k]=e;nx[pk.x]++;
+ }
+ const ms=Math.max(0,...rd),tard=jobs.map((j,x)=>Math.max(0,rd[x]-j.due));
+ const busy=out.reduce((s,o)=>s+o.e-o.s,0),used=new Set(out.map(o=>o.k)).size;
+ return{out,end:rd,ms,tard,T:tard.reduce((a,b)=>a+b,0),nl:tard.filter(v=>v>1e-6).length,util:ms&&used?busy/(used*ms):0};
+}
+
+/* --- rendu --- */
+function renderFlow(){
+ const mape=P.reduce((s,_,i)=>s+chosen(i).r.e.mape,0)/3;
+ const tot=R.pdp.flat().reduce((a,b)=>a+b,0);
+ let mx={v:0,k:0,t:0};R.L.forEach((r,k)=>r.forEach((v,t)=>{const p=R.cap[k]?v/R.cap[k]:0;if(p>mx.v)mx={v:p,k,t}}));
+ const orders=R.mrp.reduce((s,m)=>s+m.prc.filter(Boolean).length,0),late=R.mrp.reduce((s,m)=>s+m.late.length,0);
+ const o=R.res.opt,f=R.res.fifo;
+ const st=[
+  ["Prévision (MAPE)",f1(mape)+" %","erreur moyenne des méthodes retenues",false],
+  ["Plan directeur",fmt(tot),"pièces à lancer sur 6 mois",false],
+  ["Besoins (MRP)",orders+" OA",late?late+" commande"+(late>1?"s":"")+" déjà en retard":"aucun retard fournisseur",late>0],
+  ["Charge maxi",Math.round(mx.v*100)+" %",W[mx.k].n+", "+FL[mx.t],mx.v>OV],
+  ["Ordonnancement",f1(o.T)+" h",f.T>0?"de retard, contre "+f1(f.T)+" h en FIFO":"de retard total",o.T>0]];
+ $("#flow").innerHTML=st.map(([b,v,s,w])=>`<div class="step"><b>${b}</b><div class="big${w?" warn":""}">${v}</div><span>${s}</span></div>`).join("");
+ const al=[];
+ R.L.forEach((r,k)=>{const over=r.map((v,t)=>[v/R.cap[k],t]).filter(x=>x[0]>OV);if(over.length)al.push(`${W[k].n} : surcharge en ${over.map(x=>FL[x[1]]+" ("+Math.round(x[0]*100)+" %)").join(", ")}.`)});
+ R.mrp.forEach(m=>m.late.forEach(l=>al.push(`${m.c.k} ${m.c.n} : ${fmt(l.q)} pcs nécessaires en ${FL[l.t]} auraient dû être commandées ${l.by} mois plus tôt. Commande urgente à passer.`)));
+ if(R.res.opt.nl)al.push(`Semaine 1 : ${R.res.opt.nl} OF en retard même avec le meilleur ordonnancement.`);
+ $("#alerts").innerHTML=al.length?al.map(a=>`<li>${esc(a)}</li>`).join(""):`<li class="ok">Plan réalisable : aucune surcharge, aucun retard fournisseur ni retard client.</li>`;
+}
+function renderFc(){
+ const i=S.cur,M=FC[i],ch=chosen(i),a=auto(i);
+ document.querySelectorAll("#pbtn button").forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.p===i)));
+ $("#meth").value=S.meth[i];
+ $("#legc").style.borderColor=P[i].c;
+ $("#mtab").innerHTML=`<thead><tr><th>Méthode</th><th>Paramètres</th><th>MAD</th><th>MAPE</th></tr></thead><tbody>`+M.map(m=>`<tr class="${m===ch?"best":""}"><td>${m.n}</td><td>${m.r.par}</td><td>${fmt(m.r.e.mad)}</td><td>${f1(m.r.e.mape)} %</td></tr>`).join("")+`</tbody>`;
+ drawFc();
+}
+function drawFc(){
+ const svg=$("#fc"),w=svg.clientWidth||600,h=300,i=S.cur,ch=chosen(i).r,y=H[i],fu=R.fut[i];
+ const pl=48,pr=12,pt=14,pb=34,n=30;
+ const all=y.concat(fu,ch.f.filter(v=>v!=null));
+ const lo=Math.floor(Math.min(...all)*0.9/100)*100,hi=Math.ceil(Math.max(...all)*1.05/100)*100;
+ const X=t=>pl+(w-pl-pr)*t/(n-1),Y=v=>pt+(h-pt-pb)*(1-(v-lo)/(hi-lo));
+ const step=(hi-lo)/4;let g="";
+ for(let k=0;k<=4;k++){const v=lo+k*step;g+=`<line x1="${pl}" x2="${w-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${pl-6}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="var(--mute)">${fmt(v)}</text>`}
+ const ev=w<520?6:3;
+ for(let t=0;t<n;t+=ev)g+=`<text x="${X(t)}" y="${h-10}" text-anchor="middle" font-size="12" fill="var(--mute)">${t<24?HL[t]:FL[t-24]}</text>`;
+ g+=`<line x1="${X(23.5)}" x2="${X(23.5)}" y1="${pt}" y2="${h-pb}" stroke="var(--ink)" stroke-dasharray="2 3"/><text x="${X(23.5)+6}" y="${pt+12}" font-size="12" fill="var(--ink)">Horizon de prévision</text>`;
+ const path=pts=>pts.map((p,k)=>(k?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join("");
+ const fpts=[];ch.f.forEach((v,t)=>{if(v!=null&&t>=12)fpts.push([X(t),Y(v)])});
+ g+=`<path d="${path(fpts)}" fill="none" stroke="var(--mute)" stroke-width="2" stroke-dasharray="5 4"/>`;
+ g+=`<path d="${path(y.map((v,t)=>[X(t),Y(v)]))}" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
+ g+=`<path d="${path([[X(23),Y(y[23])]].concat(fu.map((v,t)=>[X(24+t),Y(v)])))}" fill="none" stroke="${P[i].c}" stroke-width="3"/>`;
+ g+=fu.map((v,t)=>`<circle cx="${X(24+t)}" cy="${Y(v)}" r="4.5" fill="${P[i].c}" stroke="var(--bg)" stroke-width="2"/>`).join("");
+ g+=`<line id="cx" x1="0" x2="0" y1="${pt}" y2="${h-pb}" stroke="var(--ink)" opacity="0"/><rect id="hov" x="${pl}" y="0" width="${w-pl-pr}" height="${h}" fill="transparent"/>`;
+ svg.setAttribute("viewBox",`0 0 ${w} ${h}`);svg.innerHTML=g;
+ const tip=$("#tip"),cx=$("#cx");
+ const mv=e=>{const r=svg.getBoundingClientRect(),px=(e.touches?e.touches[0].clientX:e.clientX)-r.left;const t=Math.max(0,Math.min(n-1,Math.round((px-pl)/(w-pl-pr)*(n-1))));
+  cx.setAttribute("x1",X(t));cx.setAttribute("x2",X(t));cx.setAttribute("opacity",".4");
+  tip.innerHTML=t<24?`<b>${HL[t]}</b><br>Réel : ${fmt(y[t])}${ch.f[t]!=null&&t>=12?"<br>Prévu : "+fmt(ch.f[t]):""}`:`<b>${FL[t-24]}</b><br>Prévision : ${fmt(fu[t-24])}`;
+  tip.style.display="block";const tw=tip.offsetWidth;tip.style.left=Math.max(0,Math.min(w-tw,X(t)+10))+"px";tip.style.top="10px"};
+ const hv=$("#hov");hv.addEventListener("mousemove",mv);hv.addEventListener("touchstart",mv,{passive:true});hv.addEventListener("touchmove",mv,{passive:true});
+ hv.addEventListener("mouseleave",()=>{tip.style.display="none";cx.setAttribute("opacity","0")});
+}
+function renderPdp(){
+ P.forEach((p,i)=>{
+  const row=(lb,arr,cls="",fn=fmt,cell=()=>"")=>`<tr class="${cls}"><td>${lb}</td>${arr.map((v,t)=>`<td class="${cell(v,t)}">${v==null?"–":fn(v)}</td>`).join("")}</tr>`;
+  $("#pt-"+i).innerHTML=`<thead><tr><th>Mois</th>${FL.map(m=>`<th>${m}</th>`).join("")}</tr></thead><tbody>`+
+   row("Prévision",R.fut[i])+row("Commandes fermes",R.firm[i])+row("Demande retenue",R.dem[i])+
+   row("Lancements PDP",R.pdp[i],"key",fmt,(v,t)=>v!==R.base[i][t]?"mv":"")+
+   row("Stock fin de mois",R.stock[i],"",fmt,v=>v<R.par[i].ss?"neg":"")+`</tbody>`;
+ });
+}
+function renderMrp(){
+ $("#msum").innerHTML=`<thead><tr><th>Composant</th><th>Besoins 6 mois</th><th>Commandes</th><th>Délai</th><th>État</th></tr></thead><tbody>`+R.mrp.map(m=>`<tr><td>${m.c.k} ${m.c.n}</td><td>${fmt(m.gross.reduce((a,b)=>a+b,0))}</td><td>${m.prc.filter(Boolean).length}</td><td>${m.c.lt} mois</td><td class="${m.late.length?"late":""}">${m.late.length?"Retard":"OK"}</td></tr>`).join("")+`</tbody>`;
+ const m=R.mrp[+$("#csel").value],c=m.c;
+ const row=(lb,a,cls="")=>`<tr class="${cls}"><td>${lb}</td>${a.map(v=>`<td>${v?fmt(v):"–"}</td>`).join("")}</tr>`;
+ $("#mdet").innerHTML=`<thead><tr><th>${c.k}</th>${FL.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>`+row("Besoins bruts",m.gross)+row("Réceptions prévues",c.rec)+row("Besoins nets",m.net)+row("Réceptions planifiées",m.prc)+row("Stock projeté",m.proj)+row("Lancements de commande",m.rel,"key")+`</tbody>`;
+ $("#mnote").innerHTML=`Stock initial ${fmt(c.st)} · stock de sécurité ${fmt(c.ss)} · lot fournisseur ${fmt(c.lot)} · délai ${c.lt} mois.`+(m.late.length?` <span class="late">${m.late.map(l=>fmt(l.q)+" pcs pour "+FL[l.t]+" : commande en retard de "+l.by+" mois").join(" ; ")}.</span>`:"");
+}
+function renderCap(){
+ const cols=`grid-template-columns:minmax(8em,1.4fr) repeat(6,minmax(64px,1fr))`;
+ let g=`<div class="hd lb"></div>`+FL.map(m=>`<div class="hd">${m}</div>`).join("");
+ W.forEach((w,k)=>{g+=`<div class="lb">${w.n}<br><span class="small mute">${f1(R.cap[k])} h dispo</span></div>`+R.L[k].map((v,t)=>{const p=R.cap[k]?v/R.cap[k]*100:0;return p>OV*100?`<div class="over" title="${f1(v)} h">${Math.round(p)} %</div>`:`<div style="background:color-mix(in srgb,var(--p1) ${Math.round(p*.55)}%,var(--bg))" title="${f1(v)} h">${Math.round(p)} %</div>`}).join("")});
+ const hm=$("#heat");hm.style.cssText=cols;hm.innerHTML=g;
+ const msg=[];
+ W.forEach((w,k)=>{const mx=Math.max(...R.L[k]);if(mx>R.cap[k]*OV){const need=Math.ceil(mx/(R.mac[k]*HRS));msg.push(`${w.n} : charge maxi ${f1(mx)} h pour ${f1(R.cap[k])} h disponibles. `+(need<=3?`Passer à ${need} équipe${need>1?"s":""} règle le problème`:`Il faut ajouter une machine`)+(!$("#lev").checked?", ou essayer le lissage.":".")) }});
+ if($("#lev").checked)msg.unshift(R.moves?`Lissage : ${R.moves} lot${R.moves>1?"s":""} avancé${R.moves>1?"s":""} d'un mois (voir les cellules soulignées dans le PDP). Le stock augmente un peu, mais la charge passe.`:R.baseOver?"Lissage : aucun lot ne peut être avancé sans créer une autre surcharge.":"Lissage : aucune surcharge, il n'y a rien à déplacer.");
+ $("#capmsg").innerHTML=msg.length?msg.map((m,x)=>`<li class="${x===0&&$("#lev").checked?"ok":""}">${esc(m)}</li>`).join(""):`<li class="ok">Tous les postes restent sous 100 % sur les 6 mois.</li>`;
+}
+function renderSch(){
+ document.querySelectorAll("#rbtn button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.r===S.rule)));
+ const s=R.res[S.rule];
+ $("#skpi").innerHTML=[["Makespan",f1(s.ms)+" h"],["Retard total",f1(s.T)+" h"],["OF en retard",s.nl+" / "+R.jobs.length],["Utilisation moyenne",Math.round(s.util*100)+" %"]].map(([b,v])=>`<div><b>${b}</b><span>${v}</span></div>`).join("");
+ const mxT=Math.max(1,...RULES.map(r=>R.res[r.k].T)),mxM=Math.max(1,...RULES.map(r=>R.res[r.k].ms));
+ $("#cmp").innerHTML=RULES.map(r=>{const x=R.res[r.k];return`<div class="r${r.k===S.rule?" sel":""}"><div class="nm">${r.n}</div><div><div class="bar t" style="width:${Math.max(.5,x.T/mxT*100)}%"></div><div class="bar" style="width:${x.ms/mxM*100}%"></div><div class="v">${f1(x.T)} h de retard · ${f1(x.ms)} h au total</div></div></div>`}).join("");
+ $("#oft").innerHTML=`<thead><tr><th>OF</th><th>Produit</th><th>Quantité</th><th>Échéance</th><th>Fin</th><th>Retard</th></tr></thead><tbody>`+R.jobs.map((j,x)=>`<tr><td><span class="dot" style="background:${P[j.p].c}"></span>${j.id}</td><td>${P[j.p].id}</td><td>${fmt(j.q)}</td><td>${j.due} h</td><td>${f1(s.end[x])} h</td><td class="${s.tard[x]>1e-6?"late":""}">${s.tard[x]>1e-6?f1(s.tard[x])+" h":"à l'heure"}</td></tr>`).join("")+`</tbody>`;
+ drawG();
+}
+function drawG(){
+ const svg=$("#gantt"),s=R.res[S.rule];if(!s)return;
+ const w=svg.clientWidth||600,ks=W.map((_,k)=>k).filter(k=>s.out.some(o=>o.k===k));
+ const lw=w<520?92:130,rh=40,top=8,h=top+ks.length*rh+30,span=Math.max(s.ms,...R.jobs.map(j=>j.due))*1.04||1;
+ const X=v=>lw+(w-lw-10)*v/span;
+ let g="";
+ const tick=span>80?20:10;
+ for(let v=0;v<=span;v+=tick)g+=`<line x1="${X(v)}" x2="${X(v)}" y1="${top}" y2="${top+ks.length*rh}" stroke="var(--line)"/><text x="${X(v)}" y="${h-8}" text-anchor="middle" font-size="12" fill="var(--mute)">${v} h</text>`;
+ ks.forEach((k,r)=>{g+=`<text x="0" y="${top+r*rh+rh/2+4}" font-size="13" fill="var(--ink)">${W[k].n}</text>`});
+ s.out.forEach(o=>{const r=ks.indexOf(o.k),j=R.jobs[o.x],x=X(o.s),bw=Math.max(2,X(o.e)-X(o.s)-2),y=top+r*rh+6;
+  g+=`<g><title>${j.id} ${P[j.p].id} · ${W[o.k].n} · ${f1(o.s)} → ${f1(o.e)} h</title><rect x="${x+1}" y="${y}" width="${bw}" height="${rh-12}" rx="4" fill="${P[j.p].c}"/>${bw>40?`<text x="${x+1+bw/2}" y="${y+(rh-12)/2+4}" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">${j.id.slice(3)}</text>`:""}</g>`});
+ svg.setAttribute("viewBox",`0 0 ${w} ${h}`);svg.style.height=h+"px";svg.innerHTML=g;
+}
+function all(){plan();renderFlow();renderFc();renderPdp();renderMrp();renderCap();renderSch()}
+
+/* --- événements --- */
+$("#pbtn").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;S.cur=+b.dataset.p;renderFc()});
+$("#rbtn").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;S.rule=b.dataset.r;renderSch()});
+$("#meth").addEventListener("change",e=>{S.meth[S.cur]=e.target.value;all()});
+$("#csel").addEventListener("change",renderMrp);
+document.addEventListener("input",e=>{if(e.target.matches("#pdpw input,#capin input"))all()});
+document.addEventListener("change",e=>{if(e.target.matches("#capin select,#lev"))all()});
+$("#copy").addEventListener("click",async()=>{
+ const lines=["Produit;Ligne;"+FL.join(";")];
+ P.forEach((p,i)=>{[["Demande",R.dem[i]],["Lancements PDP",R.pdp[i]],["Stock fin",R.stock[i]]].forEach(([l,a])=>lines.push(p.id+";"+l+";"+a.join(";")))});
+ try{await navigator.clipboard.writeText(lines.join("\n"));$("#copied").textContent="Copié dans le presse-papiers."}catch(_){$("#copied").textContent="Copie refusée par le navigateur."}
+});
+$("#imp").value=H[0].map((_,t)=>H.map(r=>r[t]).join(";")).join("\n");
+$("#impgo").addEventListener("click",()=>{
+ const rows=$("#imp").value.trim().split(/\n+/).map(l=>l.trim().split(/[;\t ]+/).map(Number)).filter(r=>r.length>=3&&r.slice(0,3).every(v=>isFinite(v)&&v>=0));
+ if(rows.length<24){$("#impmsg").textContent="Il faut au moins 24 lignes valides ("+rows.length+" trouvées).";return}
+ const r=rows.slice(-24);H=[0,1,2].map(c=>r.map(x=>x[c]));refit();all();$("#impmsg").textContent="Données appliquées.";
+});
+$("#impreset").addEventListener("click",()=>{H=SAMPLE.map(r=>r.slice());$("#imp").value=H[0].map((_,t)=>H.map(r=>r[t]).join(";")).join("\n");refit();all();$("#impmsg").textContent="Données d'exemple rétablies."});
+refit();all();
+const roF=new ResizeObserver(()=>drawFc());roF.observe($("#fc"));
+const roG=new ResizeObserver(()=>drawG());roG.observe($("#gantt"));
+}
+</script>
+<script type="module">const h=self.rimeh?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
